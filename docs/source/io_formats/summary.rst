@@ -60,7 +60,7 @@ The current version of the summary file format is 6.1.
            - **type** (*char[]*) -- Type of the surface. Can be 'x-plane',
              'y-plane', 'z-plane', 'plane', 'x-cylinder', 'y-cylinder',
              'z-cylinder', 'sphere', 'x-cone', 'y-cone', 'z-cone', 'quadric',
-             'x-torus', 'y-torus', or 'z-torus'.
+             'x-torus', 'y-torus', 'z-torus', or 'torus'.
            - **coefficients** (*double[]*) -- Array of coefficients that define
              the surface. See :ref:`surface_element` for what coefficients are
              defined for each surface type.

@@ -2315,29 +2315,16 @@ class TorusMixin:
         else:
             Rmat = get_rotation_matrix(rotation, order=order)
 
-        # Only can handle trivial rotation matrices
-        close = np.isclose
-        if not np.all(close(Rmat, -1.0) | close(Rmat, 0.0) | close(Rmat, 1.0)):
-            raise NotImplementedError('Torus surfaces cannot handle generic rotations')
-
         # Translate surface to pivot
         surf = self.translate(-pivot, inplace=inplace)
 
-        # Determine "center" of torus and a point above it (along main axis)
-        center = [surf.x0, surf.y0, surf.z0]
-        above_center = center.copy()
-        index = ['x-torus', 'y-torus', 'z-torus'].index(surf._type)
-        above_center[index] += 1
+        # Rotate the center of the torus and its axis of revolution
+        center = Rmat @ surf._origin
+        axis = Rmat @ surf._axis
 
-        # Compute new rotated torus center
-        center = Rmat @ center
-
-        # Figure out which axis should be used after rotation
-        above_center = Rmat @ above_center
-        new_index = np.where(np.isclose(np.abs(above_center - center), 1.0))[0][0]
-        cls = [XTorus, YTorus, ZTorus][new_index]
-
-        # Create rotated torus
+        # Create rotated torus. An axis-aligned torus stays axis-aligned when
+        # its axis is rotated onto a coordinate axis; otherwise it becomes a
+        # general torus.
         kwargs = {
             'boundary_type': surf.boundary_type,
             'albedo': surf.albedo,
@@ -2346,9 +2333,19 @@ class TorusMixin:
         }
         if inplace:
             kwargs['surface_id'] = surf.id
+        aligned = np.isclose(np.abs(axis), 1.0, rtol=0., atol=self._atol)
+        if type(surf) is not Torus and aligned.any():
+            cls = [XTorus, YTorus, ZTorus][np.argmax(aligned)]
+        else:
+            cls = Torus
+            kwargs.update(dx=axis[0], dy=axis[1], dz=axis[2])
         surf = cls(x0=center[0], y0=center[1], z0=center[2], **kwargs)
 
         return surf.translate(pivot, inplace=inplace)
+
+    @property
+    def _origin(self):
+        return np.array((self.x0, self.y0, self.z0))
 
     def _get_base_coeffs(self):
         raise NotImplementedError
@@ -2407,6 +2404,7 @@ class XTorus(TorusMixin, Surface):
 
     """
     _type = 'x-torus'
+    _axis = np.array((1., 0., 0.))
 
     def evaluate(self, point):
         x = point[0] - self.x0
@@ -2482,6 +2480,7 @@ class YTorus(TorusMixin, Surface):
 
     """
     _type = 'y-torus'
+    _axis = np.array((0., 1., 0.))
 
     def evaluate(self, point):
         x = point[0] - self.x0
@@ -2557,6 +2556,7 @@ class ZTorus(TorusMixin, Surface):
     """
 
     _type = 'z-torus'
+    _axis = np.array((0., 0., 1.))
 
     def evaluate(self, point):
         x = point[0] - self.x0
@@ -2575,6 +2575,125 @@ class ZTorus(TorusMixin, Surface):
                 np.array([x0 - a - c, y0 - a - c, z0 - b]),
                 np.array([x0 + a + c, y0 + a + c, z0 + b])
             )
+        elif side == '+':
+            return BoundingBox.infinite()
+
+
+class Torus(TorusMixin, Surface):
+    r"""A torus whose axis of revolution points in any direction.
+
+    The torus is centered on the point :math:`\mathbf{r}_0 = (x_0, y_0, z_0)`
+    and its axis of revolution is parallel to the vector :math:`\mathbf{d} =
+    (d_x, d_y, d_z)`. With :math:`\mathbf{p} = \mathbf{r} - \mathbf{r}_0` and
+    :math:`h = \mathbf{p} \cdot \hat{\mathbf{d}}` the distance along the
+    axis, the surface is :math:`h^2/B^2 + (\sqrt{|\mathbf{p}|^2 - h^2} -
+    A)^2/C^2 - 1 = 0`. With the default axis, :math:`\mathbf{d} = (0, 0, 1)`,
+    it is the same surface as :class:`ZTorus`.
+
+    .. versionadded:: 0.16.1
+
+    Parameters
+    ----------
+    x0 : float
+        x-coordinate of the center of the axis of revolution in [cm]
+    y0 : float
+        y-coordinate of the center of the axis of revolution in [cm]
+    z0 : float
+        z-coordinate of the center of the axis of revolution in [cm]
+    a : float
+        Major radius of the torus in [cm]
+    b : float
+        Minor radius of the torus in [cm] (parallel to axis of revolution)
+    c : float
+        Minor radius of the torus in [cm] (perpendicular to axis of revolution)
+    dx : float, optional
+        x-component of the vector along the axis of revolution. Defaults to 0.
+    dy : float, optional
+        y-component of the vector along the axis of revolution. Defaults to 0.
+    dz : float, optional
+        z-component of the vector along the axis of revolution. Defaults to 1.
+    kwargs : dict
+        Keyword arguments passed to the :class:`Surface` constructor
+
+    Attributes
+    ----------
+    x0 : float
+        x-coordinate of the center of the axis of revolution in [cm]
+    y0 : float
+        y-coordinate of the center of the axis of revolution in [cm]
+    z0 : float
+        z-coordinate of the center of the axis of revolution in [cm]
+    a : float
+        Major radius of the torus in [cm]
+    b : float
+        Minor radius of the torus in [cm] (parallel to axis of revolution)
+    c : float
+        Minor radius of the torus in [cm] (perpendicular to axis of revolution)
+    dx : float
+        x-component of the vector along the axis of revolution
+    dy : float
+        y-component of the vector along the axis of revolution
+    dz : float
+        z-component of the vector along the axis of revolution
+    boundary_type : {'transmission', 'vacuum', 'reflective', 'white'}
+        Boundary condition that defines the behavior for particles hitting the
+        surface.
+    albedo : float
+        Boundary albedo as a positive multiplier of particle weight
+    coefficients : dict
+        Dictionary of surface coefficients
+    id : int
+        Unique identifier for the surface
+    name : str
+        Name of the surface
+    type : str
+        Type of the surface
+
+    """
+    _type = 'torus'
+    _coeff_keys = ('x0', 'y0', 'z0', 'a', 'b', 'c', 'dx', 'dy', 'dz')
+
+    def __init__(self, x0=0., y0=0., z0=0., a=0., b=0., c=0., dx=0., dy=0.,
+                 dz=1., **kwargs):
+        super().__init__(x0, y0, z0, a, b, c, **kwargs)
+        for key, val in zip(('dx', 'dy', 'dz'), (dx, dy, dz)):
+            setattr(self, key, val)
+
+    @classmethod
+    def __subclasshook__(cls, c):
+        if cls is Torus and c in (XTorus, YTorus, ZTorus):
+            return True
+        return NotImplemented
+
+    dx = SurfaceCoefficient('dx')
+    dy = SurfaceCoefficient('dy')
+    dz = SurfaceCoefficient('dz')
+
+    @property
+    def _axis(self):
+        axis = np.array((self.dx, self.dy, self.dz))
+        norm = np.linalg.norm(axis)
+        if norm == 0.:
+            raise ValueError(f'The axis of revolution of torus {self.id} has '
+                             'zero length.')
+        return axis / norm
+
+    def evaluate(self, point):
+        p = np.asarray(point, dtype=float) - self._origin
+        h = p @ self._axis
+        g = math.sqrt(max(p @ p - h*h, 0.))
+        return h*h/(self.b*self.b) + (g - self.a)**2/(self.c*self.c) - 1
+
+    def bounding_box(self, side):
+        if side == '-':
+            # A point on the torus is r0 + (a + c cos(phi)) w + b sin(phi) d,
+            # where w is a unit vector perpendicular to the axis d. Along a
+            # coordinate axis with t = d_i and s = sqrt(1 - t^2), the largest
+            # extent over w and phi is a s + sqrt(c^2 s^2 + b^2 t^2).
+            t = self._axis
+            s = np.sqrt(np.maximum(1. - t*t, 0.))
+            half = self.a*s + np.sqrt((self.c*s)**2 + (self.b*t)**2)
+            return BoundingBox(self._origin - half, self._origin + half)
         elif side == '+':
             return BoundingBox.infinite()
 

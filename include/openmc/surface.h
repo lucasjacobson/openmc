@@ -380,6 +380,29 @@ public:
 };
 
 //==============================================================================
+//! A toroidal surface whose axis of revolution points in any direction
+//
+//! \f$h^2/B^2 + (\sqrt{|\mathbf{p}|^2 - h^2} - A)^2/C^2 - 1\f$ where
+//! \f$\mathbf{p} = \mathbf{r} - \mathbf{r}_0\f$ and \f$h = \mathbf{p} \cdot
+//! \hat{\mathbf{d}}\f$ for the unit axis \f$\hat{\mathbf{d}}\f$.
+//==============================================================================
+
+class SurfaceTorus : public Surface {
+public:
+  explicit SurfaceTorus(pugi::xml_node surf_node);
+  double evaluate(Position r) const override;
+  double distance(Position r, Direction u, bool coincident) const override;
+  Direction normal(Position r) const override;
+  void to_hdf5_inner(hid_t group_id) const override;
+  BoundingBox bounding_box(bool pos_side) const override;
+
+  double x0_, y0_, z0_, A_, B_, C_;
+  Direction axis_; //!< Unit vector along the axis of revolution
+  Direction e1_;   //!< Unit vector perpendicular to axis_
+  Direction e2_;   //!< Unit vector perpendicular to axis_ and e1_
+};
+
+//==============================================================================
 // Non-member functions
 //==============================================================================
 

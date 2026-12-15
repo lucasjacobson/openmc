@@ -26,7 +26,8 @@ Each ``<surface>`` element can have the following attributes or sub-elements:
   :type:
     The type of the surfaces. This can be "x-plane", "y-plane", "z-plane",
     "plane", "x-cylinder", "y-cylinder", "z-cylinder", "sphere", "x-cone",
-    "y-cone", "z-cone", "quadric", "x-torus", "y-torus", or "z-torus".
+    "y-cone", "z-cone", "quadric", "x-torus", "y-torus", "z-torus", or
+    "torus".
 
     *Default*: None
 
@@ -104,6 +105,14 @@ The following quadratic surfaces can be modeled:
      A general quadric surface of the form :math:`Ax^2 + By^2 + Cz^2 + Dxy +
      Eyz + Fxz + Gx + Hy + Jz + K = 0` The coefficients specified are ":math:`A
      \: B \: C \: D \: E \: F \: G \: H \: J \: K`".
+
+  :torus:
+    A torus whose axis of revolution passes through :math:`(x_0, y_0, z_0)`
+    along the vector :math:`\mathbf{d} = (d_x, d_y, d_z)`, of the form
+    :math:`h^2/B^2 + (\sqrt{|\mathbf{p}|^2 - h^2} - A)^2/C^2 - 1 = 0`, where
+    :math:`\mathbf{p} = (x - x_0, y - y_0, z - z_0)` and :math:`h = \mathbf{p}
+    \cdot \mathbf{d} / |\mathbf{d}|`. The coefficients specified are
+    ":math:`x_0 \: y_0 \: z_0 \: A \: B \: C \: d_x \: d_y \: d_z`".
 
 .. _cell_element:
 

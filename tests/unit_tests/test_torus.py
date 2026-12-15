@@ -4,21 +4,21 @@ import openmc
 import pytest
 
 
-def get_torus_keff(cls, R, r, center=(0, 0, 0)):
+def get_torus_keff(cls, R, r, center=(0, 0, 0), batches=10, **axis):
     model = openmc.Model()
     mat = openmc.Material()
     mat.add_nuclide('U235', 1.0)
     mat.set_density('g/cm3', 10.0)
 
     x, y, z = center
-    torus = cls(x0=x, y0=y, z0=z, a=R, b=r, c=r)
+    torus = cls(x0=x, y0=y, z0=z, a=R, b=r, c=r, **axis)
     sphere = openmc.Sphere(x0=x, y0=y, z0=z, r=R + r + 1, boundary_type="vacuum")
     torus_cell = openmc.Cell(fill=mat, region=-torus)
     outer_cell = openmc.Cell(region=+torus & -sphere)
     model.geometry = openmc.Geometry([torus_cell, outer_cell])
 
     model.settings.source = openmc.IndependentSource(space=openmc.stats.Point(center))
-    model.settings.batches = 10
+    model.settings.batches = batches
     model.settings.inactive = 5
     model.settings.particles = 1000
 
@@ -44,4 +44,19 @@ def test_torus_keff(R, r, run_in_tmpdir):
     for k1, k2 in combinations(keffs, 2):
         print(k1, k2)
         diff = k1 - k2
+        assert abs(diff.n) < 3*diff.s
+
+
+@pytest.mark.parametrize("R,r", [(2.1, 2.0), (3.0, 1.0)])
+def test_general_torus_keff(R, r, run_in_tmpdir):
+    # A torus with a tilted axis of revolution gives the same k-effective as a
+    # z-torus. More batches than above give a reliable uncertainty estimate.
+    ref = get_torus_keff(openmc.ZTorus, R, r, batches=30)
+    keffs = [
+        get_torus_keff(openmc.Torus, R, r, batches=30, dx=1., dy=2., dz=2.),
+        get_torus_keff(openmc.Torus, R, r, (3.1, -2.2, 4.4), batches=30,
+                       dx=-0.3, dy=0.5, dz=0.1)
+    ]
+    for k in keffs:
+        diff = k - ref
         assert abs(diff.n) < 3*diff.s
