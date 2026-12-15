@@ -1,5 +1,6 @@
 #include "openmc/surface.h"
 
+#include <algorithm>
 #include <cmath>
 #include <complex>
 #include <initializer_list>
@@ -1004,6 +1005,53 @@ void SurfaceQuadric::to_hdf5_inner(hid_t group_id) const
 // Torus helper functions
 //==============================================================================
 
+//! Find the real roots of the cubic a t^3 + b t^2 + c t + d = 0 with a != 0.
+//! \return The number of real roots stored in roots
+int solve_cubic_real(double a, double b, double c, double d, double roots[3])
+{
+  // Reduce to the depressed cubic y^3 + p y + q = 0 with t = y - b/(3a)
+  double b3 = b / (3.0 * a);
+  double ca = c / a;
+  double p = ca - 3.0 * b3 * b3;
+  double q = 2.0 * b3 * b3 * b3 - b3 * ca + d / a;
+
+  int n;
+  double disc = 0.25 * q * q + p * p * p / 27.0;
+  if (disc > 0.0) {
+    // One real root. Choose the sign that avoids cancellation.
+    double w = std::cbrt(-0.5 * q - std::copysign(std::sqrt(disc), q));
+    roots[0] = (w == 0.0) ? 0.0 : w - p / (3.0 * w);
+    n = 1;
+  } else if (p == 0.0) {
+    // Triple root
+    roots[0] = 0.0;
+    n = 1;
+  } else {
+    // Three real roots (some possibly repeated)
+    double m = 2.0 * std::sqrt(-p / 3.0);
+    double arg = std::clamp(3.0 * q / (p * m), -1.0, 1.0);
+    double theta = std::acos(arg) / 3.0;
+    for (int k = 0; k < 3; ++k) {
+      roots[k] = m * std::cos(theta - 2.0 * PI * k / 3.0);
+    }
+    n = 3;
+  }
+
+  // Shift back and polish each root with Newton's method on the original cubic
+  for (int k = 0; k < n; ++k) {
+    double t = roots[k] - b3;
+    for (int iter = 0; iter < 2; ++iter) {
+      double f = ((a * t + b) * t + c) * t + d;
+      double df = (3.0 * a * t + 2.0 * b) * t + c;
+      if (df == 0.0)
+        break;
+      t -= f / df;
+    }
+    roots[k] = t;
+  }
+  return n;
+}
+
 double torus_distance(double x1, double x2, double x3, double u1, double u2,
   double u3, double A, double B, double C, bool coincident)
 {
@@ -1017,37 +1065,48 @@ double torus_distance(double x1, double x2, double x3, double u1, double u2,
   double c1p = 2 * four_A2 * (u1 * x1 + u2 * x2);
   double c0p = four_A2 * (x1 * x1 + x2 * x2);
 
-  // Coefficient for equation: a t^4 + b t^3 + c t^2 + d t + e = 0. If the point
-  // is coincident, the 'e' coefficient should be zero. Explicitly setting it to
-  // zero helps avoid numerical issues below with root finding.
+  // Coefficient for equation: a t^4 + b t^3 + c t^2 + d t + e = 0
   double coeff[5];
-  coeff[0] = coincident ? 0.0 : c0 * c0 - c0p;
+  coeff[0] = c0 * c0 - c0p;
   coeff[1] = 2 * c0 * c1 - c1p;
   coeff[2] = c1 * c1 + 2 * c0 * c2 - c2p;
   coeff[3] = 2 * c1 * c2;
   coeff[4] = c2 * c2;
 
-  std::complex<double> roots[4];
-  oqs::quartic_solver(coeff, roots);
+  // Collect the real roots. If the point is coincident with the surface, t = 0
+  // is a root, so it is divided out and the remaining cubic is solved
+  // directly. Passing the quartic solver a zero 'e' coefficient instead can
+  // turn real roots into complex pairs, losing the exit from the torus.
+  double real_roots[4];
+  int n_real = 0;
+  if (coincident) {
+    n_real =
+      solve_cubic_real(coeff[4], coeff[3], coeff[2], coeff[1], real_roots);
+  } else {
+    std::complex<double> roots[4];
+    oqs::quartic_solver(coeff, roots);
+    for (int i = 0; i < 4; ++i) {
+      if (roots[i].imag() == 0) {
+        real_roots[n_real++] = roots[i].real();
+      }
+    }
+  }
 
   // Find smallest positive, real root. In the case where the particle is
-  // coincident with the surface, we are sure to have one root very close to
-  // zero but possibly small and positive. A tolerance is set to discard that
-  // zero.
+  // coincident with the surface, a tolerance is set to discard a root that is
+  // the starting point itself.
   double distance = INFTY;
   double cutoff = coincident ? TORUS_TOL : 0.0;
-  for (int i = 0; i < 4; ++i) {
-    if (roots[i].imag() == 0) {
-      double root = roots[i].real();
-      if (root > cutoff && root < distance) {
-        // Avoid roots corresponding to internal surfaces
-        double s1 = x1 + u1 * root;
-        double s2 = x2 + u2 * root;
-        double s3 = x3 + u3 * root;
-        double check = D * s3 * s3 + s1 * s1 + s2 * s2 + A * A - C * C;
-        if (check >= 0) {
-          distance = root;
-        }
+  for (int i = 0; i < n_real; ++i) {
+    double root = real_roots[i];
+    if (root > cutoff && root < distance) {
+      // Avoid roots corresponding to internal surfaces
+      double s1 = x1 + u1 * root;
+      double s2 = x2 + u2 * root;
+      double s3 = x3 + u3 * root;
+      double check = D * s3 * s3 + s1 * s1 + s2 * s2 + A * A - C * C;
+      if (check >= 0) {
+        distance = root;
       }
     }
   }
@@ -1241,6 +1300,96 @@ Direction SurfaceZTorus::normal(Position r) const
 }
 
 //==============================================================================
+// SurfaceTorus implementation
+//==============================================================================
+
+SurfaceTorus::SurfaceTorus(pugi::xml_node surf_node) : Surface(surf_node)
+{
+  double dx, dy, dz;
+  read_coeffs(surf_node, id_, {&x0_, &y0_, &z0_, &A_, &B_, &C_, &dx, &dy, &dz});
+
+  Direction d {dx, dy, dz};
+  double d_norm = d.norm();
+  if (d_norm == 0.0) {
+    fatal_error(fmt::format(
+      "The axis of revolution of torus surface {} has zero length.", id_));
+  }
+  axis_ = d / d_norm;
+
+  // Build an orthonormal basis (e1_, e2_, axis_) by crossing the axis with
+  // the coordinate axis it is least aligned with
+  Direction ref {1.0, 0.0, 0.0};
+  double ax = std::abs(axis_.x);
+  double ay = std::abs(axis_.y);
+  double az = std::abs(axis_.z);
+  if (ay <= ax && ay <= az) {
+    ref = {0.0, 1.0, 0.0};
+  } else if (az <= ax && az <= ay) {
+    ref = {0.0, 0.0, 1.0};
+  }
+  e1_ = axis_.cross(ref);
+  e1_ /= e1_.norm();
+  e2_ = axis_.cross(e1_);
+}
+
+void SurfaceTorus::to_hdf5_inner(hid_t group_id) const
+{
+  write_string(group_id, "type", "torus", false);
+  std::array<double, 9> coeffs {
+    {x0_, y0_, z0_, A_, B_, C_, axis_.x, axis_.y, axis_.z}};
+  write_dataset(group_id, "coefficients", coeffs);
+}
+
+double SurfaceTorus::evaluate(Position r) const
+{
+  Position p {r.x - x0_, r.y - y0_, r.z - z0_};
+  double h = p.dot(axis_);
+  double g = std::sqrt(std::max(p.dot(p) - h * h, 0.0));
+  return (h * h) / (B_ * B_) + std::pow(g - A_, 2) / (C_ * C_) - 1.;
+}
+
+BoundingBox SurfaceTorus::bounding_box(bool pos_side) const
+{
+  if (pos_side)
+    return {};
+
+  // A point on the torus is r0 + (A + C cos(phi)) w + B sin(phi) d, where w
+  // is a unit vector perpendicular to the axis d. Along a coordinate axis with
+  // t = d_i and s = sqrt(1 - t^2), the largest extent over w and phi is
+  // A s + sqrt(C^2 s^2 + B^2 t^2).
+  auto half_width = [this](double t) {
+    double s = std::sqrt(std::max(1.0 - t * t, 0.0));
+    return A_ * s + std::sqrt(C_ * C_ * s * s + B_ * B_ * t * t);
+  };
+  double hx = half_width(axis_.x);
+  double hy = half_width(axis_.y);
+  double hz = half_width(axis_.z);
+  return {{x0_ - hx, y0_ - hy, z0_ - hz}, {x0_ + hx, y0_ + hy, z0_ + hz}};
+}
+
+double SurfaceTorus::distance(Position r, Direction u, bool coincident) const
+{
+  // Express the position and direction in the torus's local frame, in which
+  // the axis of revolution is the third coordinate
+  Position p {r.x - x0_, r.y - y0_, r.z - z0_};
+  return torus_distance(p.dot(e1_), p.dot(e2_), p.dot(axis_), u.dot(e1_),
+    u.dot(e2_), u.dot(axis_), A_, B_, C_, coincident);
+}
+
+Direction SurfaceTorus::normal(Position r) const
+{
+  // With h the height along the axis, q the radial vector from the axis and
+  // g = |q|, the gradient of f is 2h/B^2 d + 2(g - A)/(g C^2) q. Multiplying
+  // by g C^2 B^2 / 2 gives:
+  Position p {r.x - x0_, r.y - y0_, r.z - z0_};
+  double h = p.dot(axis_);
+  Position q = p - h * axis_;
+  double g = q.norm();
+  Direction n = (C_ * C_ * g * h) * axis_ + ((g - A_) * B_ * B_) * q;
+  return n / n.norm();
+}
+
+//==============================================================================
 
 void read_surfaces(pugi::xml_node node,
   std::set<std::pair<int, int>>& periodic_pairs,
@@ -1307,6 +1456,9 @@ void read_surfaces(pugi::xml_node node,
 
       } else if (surf_type == "z-torus") {
         model::surfaces.push_back(std::make_unique<SurfaceZTorus>(surf_node));
+
+      } else if (surf_type == "torus") {
+        model::surfaces.push_back(std::make_unique<SurfaceTorus>(surf_node));
 
       } else {
         fatal_error(fmt::format("Invalid surface type, \"{}\"", surf_type));

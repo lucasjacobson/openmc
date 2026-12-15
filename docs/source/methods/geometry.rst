@@ -132,6 +132,12 @@ to fully define the surface.
     | :math:`z`-axis       |            | \sqrt{(x-x_0)^2+(y-y_0)^2} - | z_0 \; A \; B \; C`     |
     |                      |            | A)^2}{C^2} - 1 = 0`          |                         |
     +----------------------+------------+------------------------------+-------------------------+
+    | Torus with a general | torus      | :math:`h^2/B^2+\frac{(\rho - | :math:`x_0 \; y_0 \;    |
+    | axis of revolution   |            | A)^2}{C^2} - 1 = 0`, with    | z_0 \; A \; B \; C \;   |
+    |                      |            | :math:`h` and :math:`\rho`   | d_x \; d_y \; d_z`      |
+    |                      |            | the distances along and      |                         |
+    |                      |            | from the axis                |                         |
+    +----------------------+------------+------------------------------+-------------------------+
 
 .. _universes:
 
@@ -514,6 +520,25 @@ subject to roundoff errors when evaluated numerically. OpenMC uses an external
 `quartic equation solver <https://doi.org/10.1145/3386241>`_ developed by
 Orellana and De Michele that is based on the decomposition of the quartic
 polynomial into two quadratics.
+
+When the particle is on the torus, :math:`d = 0` is a root, so the constant term
+:math:`c_0^2 - c_0'` vanishes. In that case :math:`d` is divided out and the
+remaining cubic is solved directly, which is more robust than passing the
+quartic solver a zero constant term.
+
+Torus With a General Axis
+-------------------------
+
+A torus whose axis of revolution points along the unit vector
+:math:`\hat{\mathbf{d}}` is handled by expressing the particle's position and
+direction in a local frame :math:`(\hat{\mathbf{e}}_1, \hat{\mathbf{e}}_2,
+\hat{\mathbf{d}})`, where :math:`\hat{\mathbf{e}}_1` and
+:math:`\hat{\mathbf{e}}_2` are perpendicular to :math:`\hat{\mathbf{d}}` and to
+each other. With :math:`\mathbf{p} = \mathbf{r} - \mathbf{r}_0`, the local
+coordinates are :math:`(\mathbf{p} \cdot \hat{\mathbf{e}}_1, \mathbf{p} \cdot
+\hat{\mathbf{e}}_2, \mathbf{p} \cdot \hat{\mathbf{d}})` and likewise for the
+direction. In this frame the torus is parallel to the third axis, and the
+distance is found as above.
 
 .. _find-cell:
 

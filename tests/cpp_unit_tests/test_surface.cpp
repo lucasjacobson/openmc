@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <cmath>
 #include <memory>
 
 #include <catch2/catch_approx.hpp>
@@ -203,5 +205,148 @@ TEST_CASE("Torus bounding box")
     CHECK(in.max.y == Catch::Approx(7.25));
 
     CHECK(t->bounding_box(true).min.z == -INFTY);
+  }
+}
+
+TEST_CASE("Torus with a general axis matches a z-torus in a rotated frame")
+{
+  pugi::xml_document doc;
+
+  // Orthonormal frame (f1, f2, d) with the axis of revolution along d
+  Position r0 {1.0, -2.0, 0.5};
+  Direction d {1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0};
+  Direction f1 {2.0 / 3.0, 1.0 / 3.0, -2.0 / 3.0};
+  Direction f2 {-2.0 / 3.0, 2.0 / 3.0, -1.0 / 3.0};
+  auto to_global = [&](Position p) { return p.x * f1 + p.y * f2 + p.z * d; };
+
+  // The axis is given unnormalized to check that it gets normalized
+  auto t = make_surface<SurfaceTorus>(
+    doc, 1, "torus", "1.0 -2.0 0.5 5.0 1.5 1.0 0.5 1.0 1.0");
+  auto z = make_surface<SurfaceZTorus>(
+    doc, 2, "z-torus", "0.0 0.0 0.0 5.0 1.5 1.0");
+
+  const Position points[] = {{0.0, 0.0, 0.0}, {5.0, 0.0, 0.0},
+    {-3.0, 2.0, 0.7}, {6.2, 0.3, -0.4}, {0.0, -4.5, 1.2}, {9.0, 9.0, 9.0}};
+  const Direction dirs[] = {{1.0, 0.0, 0.0}, {0.0, 0.6, 0.8},
+    {0.48, -0.6, 0.64}, {-0.36, 0.48, -0.8}};
+
+  for (const auto& p : points) {
+    Position r = r0 + to_global(p);
+    CHECK(t->evaluate(r) == Catch::Approx(z->evaluate(p)).margin(1e-12));
+
+    for (const auto& u : dirs) {
+      double dist_z = z->distance(p, u, false);
+      double dist_t = t->distance(r, to_global(u), false);
+      if (dist_z == INFTY) {
+        CHECK(dist_t == INFTY);
+      } else {
+        CHECK(dist_t == Catch::Approx(dist_z).epsilon(1e-9));
+      }
+    }
+  }
+
+  // Normals at points on the surface
+  for (double phi : {0.3, 1.7, 4.0}) {
+    for (double theta : {0.0, 2.0, 5.5}) {
+      double rho = 5.0 + 1.0 * std::cos(phi);
+      Position p {
+        rho * std::cos(theta), rho * std::sin(theta), 1.5 * std::sin(phi)};
+      Direction n_z = to_global(z->normal(p));
+      Direction n_t = t->normal(r0 + to_global(p));
+      CHECK(n_t.x == Catch::Approx(n_z.x).margin(1e-12));
+      CHECK(n_t.y == Catch::Approx(n_z.y).margin(1e-12));
+      CHECK(n_t.z == Catch::Approx(n_z.z).margin(1e-12));
+    }
+  }
+}
+
+TEST_CASE("Torus with a general axis bounding box")
+{
+  pugi::xml_document doc;
+
+  SECTION("An axis along z gives the z-torus box")
+  {
+    auto t = make_surface<SurfaceTorus>(
+      doc, 1, "torus", "1.0 2.0 3.0 5.0 0.5 0.25 0.0 0.0 2.0");
+    BoundingBox in = t->bounding_box(false);
+    CHECK(in.min.z == Catch::Approx(2.5));
+    CHECK(in.max.z == Catch::Approx(3.5));
+    CHECK(in.min.x == Catch::Approx(-4.25));
+    CHECK(in.max.x == Catch::Approx(6.25));
+    CHECK(in.min.y == Catch::Approx(-3.25));
+    CHECK(in.max.y == Catch::Approx(7.25));
+    CHECK(t->bounding_box(true).min.z == -INFTY);
+  }
+
+  SECTION("A tilted axis gives the tightest box")
+  {
+    // Axis (1, 2, 2)/3 in the frame of the previous test
+    auto t = make_surface<SurfaceTorus>(
+      doc, 2, "torus", "0.0 0.0 0.0 5.0 1.5 1.0 1.0 2.0 2.0");
+    Direction d {1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0};
+    Direction f1 {2.0 / 3.0, 1.0 / 3.0, -2.0 / 3.0};
+    Direction f2 {-2.0 / 3.0, 2.0 / 3.0, -1.0 / 3.0};
+
+    // Sample the surface and find its extent
+    Position lo {INFTY, INFTY, INFTY};
+    Position hi {-INFTY, -INFTY, -INFTY};
+    int n = 720;
+    for (int i = 0; i < n; ++i) {
+      double theta = 2.0 * PI * i / n;
+      for (int j = 0; j < n; ++j) {
+        double phi = 2.0 * PI * j / n;
+        double rho = 5.0 + 1.0 * std::cos(phi);
+        Position p = rho * std::cos(theta) * f1 + rho * std::sin(theta) * f2 +
+                     1.5 * std::sin(phi) * d;
+        for (int k = 0; k < 3; ++k) {
+          lo[k] = std::min(lo[k], p[k]);
+          hi[k] = std::max(hi[k], p[k]);
+        }
+      }
+    }
+
+    BoundingBox in = t->bounding_box(false);
+    for (int k = 0; k < 3; ++k) {
+      CHECK(in.min[k] <= lo[k]);
+      CHECK(in.max[k] >= hi[k]);
+      CHECK(in.min[k] == Catch::Approx(lo[k]).margin(1e-3));
+      CHECK(in.max[k] == Catch::Approx(hi[k]).margin(1e-3));
+    }
+  }
+}
+
+TEST_CASE("Torus exit is found from a point on the surface")
+{
+  // Rays from the center of a torus with a narrow hole enter the tube through
+  // the inner wall. From that point on the surface the exit on the far side
+  // must be found: with the starting root, t = 0, left in the quartic, some of
+  // these rays came back with no real roots and never left the torus.
+  pugi::xml_document doc;
+  auto z = make_surface<SurfaceZTorus>(doc, 1, "z-torus", "0 0 0 2.1 2.0 2.0");
+  auto t =
+    make_surface<SurfaceTorus>(doc, 2, "torus", "0 0 0 2.1 2.0 2.0 1 2 2");
+
+  for (const Surface* s : {static_cast<const Surface*>(z.get()),
+         static_cast<const Surface*>(t.get())}) {
+    int n_missed = 0;
+    for (int i = 0; i < 90; ++i) {
+      for (int j = 1; j < 90; ++j) {
+        double phi = i * PI / 45.0;
+        double mu = std::cos(j * PI / 90.0);
+        double sin_theta = std::sqrt(1.0 - mu * mu);
+        Direction u {sin_theta * std::cos(phi), sin_theta * std::sin(phi), mu};
+        double t_enter = s->distance({0.0, 0.0, 0.0}, u, false);
+        if (t_enter == INFTY)
+          continue;
+        Position r = t_enter * u;
+        double t_exit = s->distance(r, u, true);
+        if (t_exit == INFTY) {
+          ++n_missed;
+        } else {
+          CHECK(std::abs(s->evaluate(r + t_exit * u)) < 1e-8);
+        }
+      }
+    }
+    CHECK(n_missed == 0);
   }
 }
