@@ -86,6 +86,7 @@ Building geometry
    openmc.XTorus
    openmc.YTorus
    openmc.ZTorus
+   openmc.Torus
    openmc.Halfspace
    openmc.Intersection
    openmc.Union

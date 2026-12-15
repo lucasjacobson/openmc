@@ -94,6 +94,12 @@ classes are listed in the following table.
     | :math:`z`-axis       | \sqrt{(x-x_0)^2+(y-y_0)^2} - |                           |
     |                      | A)^2}{C^2} - 1 = 0`          |                           |
     +----------------------+------------------------------+---------------------------+
+    | Torus with a general | :math:`h^2/B^2+\frac{(\rho - | :class:`openmc.Torus`     |
+    | axis of revolution   | A)^2}{C^2} - 1 = 0`, with    |                           |
+    |                      | :math:`h` and :math:`\rho`   |                           |
+    |                      | the distances along and      |                           |
+    |                      | from the axis                |                           |
+    +----------------------+------------------------------+---------------------------+
 
 
 Each surface is characterized by several parameters. As one example, the

@@ -746,9 +746,15 @@ def torus_common(center, R, r1, r2, cls):
         assert type(sr) == type(s)
         assert (sr.a, sr.b, sr.c) == (s.a, s.b, s.c)
 
-    # can't do generic rotate at present
-    with pytest.raises(NotImplementedError):
-        s.rotate((0., 45., 0.))
+    # a generic rotation gives a torus with a general axis
+    sr = s.rotate((30., 45., 0.), pivot=(1., 2., 3.))
+    assert type(sr) is openmc.Torus
+    assert (sr.a, sr.b, sr.c) == (s.a, s.b, s.c)
+    assert isinstance(s, openmc.Torus)
+    Rmat = openmc.surface.get_rotation_matrix((30., 45., 0.))
+    for point in [(1., 2., 3.), (-2., 0.5, 4.), (3., -1., 6.)]:
+        rotated = Rmat @ (np.array(point) - (1., 2., 3.)) + (1., 2., 3.)
+        assert sr.evaluate(rotated) == pytest.approx(s.evaluate(point))
 
     # Check bounding box
     ll, ur = (+s).bounding_box
@@ -876,3 +882,83 @@ def test_normalize():
 
     p2 = openmc.YPlane(1.0)
     assert p1.normalize() == p2.normalize()
+
+
+def test_torus():
+    x, y, z = 2, -4, 5
+    R, r1, r2 = 3, 1.5, 1
+    s = openmc.Torus(x0=x, y0=y, z0=z, a=R, b=r1, c=r2, dx=1., dy=2., dz=2.)
+    assert s.type == 'torus'
+    assert s.dx == 1.
+    assert s.dy == 2.
+    assert s.dz == 2.
+
+    # With the default axis it matches a z-torus
+    zt = openmc.ZTorus(x0=x, y0=y, z0=z, a=R, b=r1, c=r2)
+    default = openmc.Torus(x0=x, y0=y, z0=z, a=R, b=r1, c=r2)
+    for point in [(x, y, z), (x + R, y, z + 0.5), (x + 1., y - 2., z + 3.)]:
+        assert default.evaluate(point) == pytest.approx(zt.evaluate(point))
+    np.testing.assert_allclose((-default).bounding_box.lower_left,
+                               (-zt).bounding_box.lower_left)
+    np.testing.assert_allclose((-default).bounding_box.upper_right,
+                               (-zt).bounding_box.upper_right)
+
+    # Orthonormal frame (f1, f2, d) with d along the axis of revolution
+    d = np.array([1., 2., 2.])/3
+    f1 = np.array([2., 1., -2.])/3
+    f2 = np.cross(d, f1)
+    center = np.array([x, y, z])
+
+    def to_global(p):
+        return center + p[0]*f1 + p[1]*f2 + p[2]*d
+
+    # Points inside, on and outside the torus
+    assert s.evaluate(to_global((R, 0., 0.))) < 0.
+    assert s.evaluate(to_global((0., -R, 0.))) < 0.
+    assert s.evaluate(to_global((0., 0., 0.))) > 0.
+    assert s.evaluate(to_global((R + r2, 0., 0.))) == pytest.approx(0.)
+    assert s.evaluate(to_global((0., R - r2, 0.))) == pytest.approx(0.)
+    assert s.evaluate(to_global((R, 0., r1))) == pytest.approx(0.)
+    assert s.evaluate(to_global((R, 0., r1 + 0.01))) > 0.
+
+    # translate method
+    trans = np.array([1.0, 1.5, -2.0])
+    st = s.translate(trans)
+    assert type(st) is openmc.Torus
+    assert (st.x0, st.y0, st.z0) == (x + 1.0, y + 1.5, z - 2.0)
+    assert (st.dx, st.dy, st.dz) == (s.dx, s.dy, s.dz)
+
+    # rotating the tilted axis onto z keeps a general torus
+    sr = s.rotate(np.array([f1, f2, d]), pivot=center)
+    assert type(sr) is openmc.Torus
+    np.testing.assert_allclose((sr.dx, sr.dy, sr.dz), (0., 0., 1.), atol=1e-12)
+    np.testing.assert_allclose((sr.x0, sr.y0, sr.z0), center)
+
+    # The bounding box contains the surface and is tight
+    theta, phi = np.meshgrid(np.linspace(0., 2*np.pi, 361),
+                             np.linspace(0., 2*np.pi, 361))
+    rho = R + r2*np.cos(phi)
+    pts = (center + (rho*np.cos(theta))[..., None]*f1
+           + (rho*np.sin(theta))[..., None]*f2
+           + (r1*np.sin(phi))[..., None]*d).reshape(-1, 3)
+    ll, ur = (-s).bounding_box
+    assert np.all(ll <= pts.min(axis=0))
+    assert np.all(ur >= pts.max(axis=0))
+    np.testing.assert_allclose(ll, pts.min(axis=0), atol=1e-3)
+    np.testing.assert_allclose(ur, pts.max(axis=0), atol=1e-3)
+    ll, ur = (+s).bounding_box
+    assert np.all(np.isinf(ll))
+    assert np.all(np.isinf(ur))
+
+    # XML round trip
+    elem = s.to_xml_element()
+    assert elem.get('type') == 'torus'
+    s2 = openmc.Surface.from_xml_element(elem)
+    assert type(s2) is openmc.Torus
+    assert s2.coefficients == s.coefficients
+
+    # A zero-length axis is rejected
+    with pytest.raises(ValueError):
+        openmc.Torus(a=R, b=r1, c=r2, dz=0.).evaluate((0., 0., 0.))
+
+    repr(s)
