@@ -974,7 +974,8 @@ std::pair<double, int32_t> Region::distance(
 //==============================================================================
 
 std::pair<double, int32_t> Region::distance_to_nearest_surface(Position r,
-  Direction u, int32_t on_surface, bool ignore_coincident_surfaces) const
+  Direction u, int32_t on_surface, bool ignore_coincident_surfaces,
+  std::optional<bool> in_region) const
 {
   double min_dist {INFTY};
   int32_t i_surf {std::numeric_limits<int32_t>::max()};
@@ -993,8 +994,27 @@ std::pair<double, int32_t> Region::distance_to_nearest_surface(Position r,
     // When the ray is already known to be on a surface, ignore intersections
     // with other surfaces at the same location to avoid repeatedly crossing
     // between them due to roundoff.
-    if (ignore_coincident_surfaces && d < FP_COINCIDENT)
+    if (ignore_coincident_surfaces && d < FP_COINCIDENT) {
+      // A different surface can also be crossed this close: where surfaces
+      // meet on a curve or touch along a line, a ray passing close to it
+      // crosses them at almost the same point. When in_region is given, the
+      // nearest such crossing that changes membership is the boundary; no
+      // surface beyond FP_COINCIDENT can be nearer. The side of the surface is
+      // taken from the direction of travel, as in distance_complex.
+      if (in_region && !coincident && d < min_dist) {
+        const auto& surf {*model::surfaces[std::abs(token) - 1]};
+        Position r_cross {r + d * u};
+        int32_t i_cross {std::abs(token)};
+        if (u.dot(surf.normal(r_cross)) <= 0.0) {
+          i_cross = -i_cross;
+        }
+        if (contains_complex(r_cross, u, i_cross) != *in_region) {
+          min_dist = d;
+          i_surf = -token;
+        }
+      }
       continue;
+    }
 
     // Check if this distance is the new minimum.
     if (d < min_dist) {
@@ -1015,6 +1035,7 @@ std::pair<double, int32_t> Region::distance_complex(
 {
   const bool in_region = contains_complex(r, u, on_surface);
   double total_distance {0.0};
+  bool crossed_virtual {false};
 
   // The number of steps is bounded in exact arithmetic, but roundoff can make
   // the search alternate forever between identical surfaces: far from the
@@ -1022,8 +1043,15 @@ std::pair<double, int32_t> Region::distance_complex(
   // place its crossing more than FP_COINCIDENT ahead, by a step too small to
   // move the point off the surface
   for (int step = 0; step < max_search_steps_; ++step) {
+    // Once the search has made a virtual crossing, a surface less than
+    // FP_COINCIDENT ahead may be the real exit rather than a copy of the
+    // surface just crossed, so distance_to_nearest_surface is given the
+    // membership to check it against. From the starting surface such surfaces
+    // are skipped unchanged, so a particle never crosses back out through a
+    // copy of the surface it entered by.
     auto [distance, i_surf] =
-      distance_to_nearest_surface(r, u, on_surface, on_surface != 0);
+      distance_to_nearest_surface(r, u, on_surface, on_surface != 0,
+        crossed_virtual ? std::optional<bool> {in_region} : std::nullopt);
     if (distance == INFTY) {
       return {INFTY, std::numeric_limits<int32_t>::max()};
     }
@@ -1046,6 +1074,7 @@ std::pair<double, int32_t> Region::distance_complex(
       return {total_distance, i_surf};
     }
     on_surface = i_surf;
+    crossed_virtual = true;
   }
   return {INFTY, SEARCH_FAILED};
 }
