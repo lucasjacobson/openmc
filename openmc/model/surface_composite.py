@@ -1,7 +1,7 @@
 from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Sequence
-from copy import copy
+from copy import copy, deepcopy
 from functools import partial
 from math import sqrt, pi, sin, cos, isclose
 from numbers import Real
@@ -917,6 +917,7 @@ class Polygon(CompositeSurface):
     ----------
     points : np.ndarray
         An Nx2 array of points defining the vertices of the polygon.
+        Translating or rotating the polygon does not change them.
     basis : {'rz', 'xy', 'yz', 'xz'}
         2D basis set for the polygon.
     regions : list of openmc.Region
@@ -938,6 +939,13 @@ class Polygon(CompositeSurface):
         # and get the sets of (surface, operator) pairs defining the polygon
         self._surfsets = self._decompose_polygon_into_convex_sets()
 
+        # Translations and rotations applied since construction, in order
+        self._transforms = []
+
+        self._build_regions()
+
+    def _build_regions(self):
+        """Set the surface attributes and regions from the surface sets"""
         # Set surface names as required by CompositeSurface protocol
         surfnames = []
         i = 0
@@ -957,6 +965,28 @@ class Polygon(CompositeSurface):
 
         # Create the union of all the convex subsets
         self._region = openmc.Union(self._regions)
+
+    def _transform(self, method, args, inplace):
+        """Apply a translation or rotation to every surface of the polygon.
+
+        The surfaces between adjacent convex subsets are not listed in
+        ``_surface_names``, so they have to be transformed here as well.
+        """
+        poly = self if inplace else copy(self)
+        poly._surfsets = [
+            [(getattr(surf, method)(*args, inplace=inplace), op, on_boundary)
+             for surf, op, on_boundary in surfset]
+            for surfset in self._surfsets
+        ]
+        poly._transforms = self._transforms + [(method, deepcopy(args))]
+        poly._build_regions()
+        return poly
+
+    def translate(self, vector, inplace=False):
+        return self._transform('translate', (vector,), inplace)
+
+    def rotate(self, rotation, pivot=(0., 0., 0.), order='xyz', inplace=False):
+        return self._transform('rotate', (rotation, pivot, order), inplace)
 
     def __neg__(self):
         return self._region
@@ -1366,7 +1396,12 @@ class Polygon(CompositeSurface):
         unit_nvec = nvec / np.linalg.norm(nvec, axis=-1, keepdims=True)
         disp_vec = distance[:, np.newaxis] / costheta * unit_nvec
 
-        return type(self)(self.points + disp_vec, basis=self.basis)
+        polygon = type(self)(self.points + disp_vec, basis=self.basis)
+
+        # Place the new polygon where this one has been moved to
+        for method, args in self._transforms:
+            getattr(polygon, method)(*args, inplace=True)
+        return polygon
 
 
 class CruciformPrism(CompositeSurface):

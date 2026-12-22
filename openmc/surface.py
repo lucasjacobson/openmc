@@ -1752,7 +1752,8 @@ class Sphere(QuadricMixin, Surface):
 
 
 class Cone(QuadricMixin, Surface):
-    r"""A conical surface parallel to the x-, y-, or z-axis.
+    r"""A cone with its apex at (x0, y0, z0) and its axis along the vector
+    (dx, dy, dz), which can point in any direction.
 
     .. Note::
         This creates a double cone, which is two one-sided cones that meet at their apex.

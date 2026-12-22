@@ -661,3 +661,42 @@ def test_vessel():
 
     # Make sure repr works
     repr(s)
+
+
+@pytest.mark.parametrize("basis", ('xy', 'yz', 'xz', 'rz'))
+@pytest.mark.parametrize("inplace", (False, True))
+def test_polygon_transform(basis, inplace):
+    # Concave polygon, so that it is split into several convex subsets
+    points = [(1., -2.), (4., -1.), (3., 3.), (2., 1.), (1., 4.)]
+    vector = np.array([1., -2., 0.5])
+    rotation = (20., 35., 50.)
+    pivot = np.array([1., 2., 3.])
+    Rmat = openmc.surface.get_rotation_matrix(rotation)
+
+    rng = np.random.default_rng(1)
+    samples = rng.uniform(-5., 5., (500, 3))
+    moved = (samples + vector - pivot) @ Rmat.T + pivot
+
+    poly = openmc.model.Polygon(points, basis=basis)
+    expected = [p in -poly for p in samples]
+    offset = poly.offset(0.2)
+    expected_offset = [p in -offset for p in samples]
+    assert any(expected) and not all(expected)
+
+    new = poly.translate(vector, inplace=inplace)
+    new = new.rotate(rotation, pivot=pivot, inplace=inplace)
+    assert (new is poly) == inplace
+    assert [p in -new for p in moved] == expected
+    assert [p in +new for p in moved] == [not x for x in expected]
+    new_offset = new.offset(0.2)
+    assert [p in -new_offset for p in moved] == expected_offset
+
+    # Without inplace, the original polygon does not move
+    if not inplace:
+        assert [p in -poly for p in samples] == expected
+
+    # The boundary type is set on the surfaces used in the region
+    with pytest.warns(UserWarning):
+        new.boundary_type = 'vacuum'
+    region_surfaces = (-new).get_surfaces().values()
+    assert any(s.boundary_type == 'vacuum' for s in region_surfaces)

@@ -113,6 +113,17 @@ as optional keyword arguments to the class constructor or via attributes::
   sphere = openmc.Sphere()
   sphere.r = 10.0
 
+Cylinders and cones do not have to be parallel to a coordinate axis. The
+:class:`openmc.Cylinder` and :class:`openmc.Cone` classes accept a vector along
+the axis, and an existing cylinder or cone can be tilted with its
+:meth:`~openmc.Surface.rotate` method::
+
+  # Cylinder of radius 2 cm with its axis along (1, 1, 0)
+  tilted = openmc.Cylinder(r=2.0, dx=1.0, dy=1.0, dz=0.0)
+
+  # Cone tilted by 30 degrees about the x-axis
+  cone = openmc.ZCone(r2=0.25).rotate((30.0, 0.0, 0.0))
+
 Once a surface has been created, half-spaces can be obtained by applying the
 unary ``-`` or ``+`` operators, corresponding to the negative and positive
 half-spaces, respectively. For example::
