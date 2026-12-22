@@ -222,13 +222,13 @@ TEST_CASE("Torus with a general axis matches a z-torus in a rotated frame")
   // The axis is given unnormalized to check that it gets normalized
   auto t = make_surface<SurfaceTorus>(
     doc, 1, "torus", "1.0 -2.0 0.5 5.0 1.5 1.0 0.5 1.0 1.0");
-  auto z = make_surface<SurfaceZTorus>(
-    doc, 2, "z-torus", "0.0 0.0 0.0 5.0 1.5 1.0");
+  auto z =
+    make_surface<SurfaceZTorus>(doc, 2, "z-torus", "0.0 0.0 0.0 5.0 1.5 1.0");
 
-  const Position points[] = {{0.0, 0.0, 0.0}, {5.0, 0.0, 0.0},
-    {-3.0, 2.0, 0.7}, {6.2, 0.3, -0.4}, {0.0, -4.5, 1.2}, {9.0, 9.0, 9.0}};
-  const Direction dirs[] = {{1.0, 0.0, 0.0}, {0.0, 0.6, 0.8},
-    {0.48, -0.6, 0.64}, {-0.36, 0.48, -0.8}};
+  const Position points[] = {{0.0, 0.0, 0.0}, {5.0, 0.0, 0.0}, {-3.0, 2.0, 0.7},
+    {6.2, 0.3, -0.4}, {0.0, -4.5, 1.2}, {9.0, 9.0, 9.0}};
+  const Direction dirs[] = {
+    {1.0, 0.0, 0.0}, {0.0, 0.6, 0.8}, {0.48, -0.6, 0.64}, {-0.36, 0.48, -0.8}};
 
   for (const auto& p : points) {
     Position r = r0 + to_global(p);
